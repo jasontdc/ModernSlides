@@ -3507,11 +3507,25 @@ function setupEvents() {
     }
   }
 
+  let thumbDropTarget = null;
+
+  function clearThumbDropIndicators() {
+    document
+      .querySelectorAll('.thumb.drop-before,.thumb.drop-after')
+      .forEach(node => node.classList.remove('drop-before','drop-after'));
+  }
+
   $('thumb-list').addEventListener('dragstart', event => {
+    if (event.target.closest('.thumb-controls, [data-action]')) {
+      event.preventDefault();
+      return;
+    }
+
     const thumb = event.target.closest('.thumb');
     if (!thumb) return;
 
     state.dragSlideId = thumb.dataset.slideId;
+    thumbDropTarget = null;
     thumb.classList.add('dragging');
 
     event.dataTransfer.effectAllowed = 'move';
@@ -3528,27 +3542,34 @@ function setupEvents() {
     event.dataTransfer.dropEffect = 'move';
     updateThumbAutoScroll(event.clientY);
 
-    document
-      .querySelectorAll('.thumb.drop-before')
-      .forEach(node => node.classList.remove('drop-before'));
+    clearThumbDropIndicators();
+    thumbDropTarget = null;
 
-    const thumb = event.target.closest('.thumb');
-    if (!thumb || thumb.dataset.slideId === state.dragSlideId) return;
+    const hovered = event.target.closest('.thumb');
+    if (hovered?.dataset.slideId === state.dragSlideId) return;
 
-    const rect = thumb.getBoundingClientRect();
-    const after = event.clientY > rect.top + rect.height / 2;
+    const thumbs = [...$('thumb-list').querySelectorAll('.thumb')];
+    if (!thumbs.length) return;
 
-    if (after) {
-      const next = thumb.nextElementSibling;
+    const targetThumb = thumbs.find(node => {
+      const rect = node.getBoundingClientRect();
+      return event.clientY <= rect.top + rect.height / 2;
+    });
 
+    if (targetThumb) {
       if (
-        next?.classList.contains('thumb') &&
-        next.dataset.slideId !== state.dragSlideId
+        targetThumb.dataset.slideId === state.dragSlideId ||
+        targetThumb.previousElementSibling?.dataset.slideId === state.dragSlideId
       ) {
-        next.classList.add('drop-before');
+        return;
       }
+      targetThumb.classList.add('drop-before');
+      thumbDropTarget = { targetId: targetThumb.dataset.slideId };
     } else {
-      thumb.classList.add('drop-before');
+      const lastThumb = thumbs[thumbs.length - 1];
+      if (lastThumb.dataset.slideId === state.dragSlideId) return;
+      lastThumb.classList.add('drop-after');
+      thumbDropTarget = { targetId: null };
     }
   });
 
@@ -3557,28 +3578,32 @@ function setupEvents() {
 
     stopThumbAutoScroll();
 
-    const marker = $('thumb-list').querySelector('.thumb.drop-before');
-    const targetId = marker?.dataset.slideId || null;
+    const dragId = state.dragSlideId;
+    const dropTarget = thumbDropTarget;
 
-    if (state.dragSlideId) {
-      moveSlideBefore(state.dragSlideId, targetId);
-    }
-
+    clearThumbDropIndicators();
     document
-      .querySelectorAll('.thumb.dragging,.thumb.drop-before')
-      .forEach(node => node.classList.remove('dragging','drop-before'));
+      .querySelectorAll('.thumb.dragging')
+      .forEach(node => node.classList.remove('dragging'));
 
     state.dragSlideId = null;
+    thumbDropTarget = null;
+
+    if (dragId && dropTarget) {
+      moveSlideBefore(dragId, dropTarget.targetId);
+    }
   });
 
   $('thumb-list').addEventListener('dragend', () => {
     stopThumbAutoScroll();
 
+    clearThumbDropIndicators();
     document
-      .querySelectorAll('.thumb.dragging,.thumb.drop-before')
-      .forEach(node => node.classList.remove('dragging','drop-before'));
+      .querySelectorAll('.thumb.dragging')
+      .forEach(node => node.classList.remove('dragging'));
 
     state.dragSlideId = null;
+    thumbDropTarget = null;
   });
 
   document.addEventListener('click', event => {

@@ -1376,6 +1376,16 @@ body.edit-mode #presentation-view { visibility: hidden; pointer-events: none; }
   height: 3px;
   background: #2368d8;
 }
+.thumb.drop-after::after {
+  content: "";
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  bottom: -.48rem;
+  height: 3px;
+  background: #2368d8;
+}
 .thumb-canvas {
   position: relative;
   width: 192px;
