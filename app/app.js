@@ -303,6 +303,8 @@ const state = {
   lastAutosaveOk: true,
   autosaveChain: Promise.resolve(),
   fileHandle: null,
+  filePath: null,
+  savedToDisk: false,
 };
 
 function normalizeBlock(block) {
@@ -500,13 +502,14 @@ function redo() {
 }
 function updateHistoryButtons() { $('undo').disabled = !state.undoStack.length; $('redo').disabled = !state.redoStack.length; }
 
-function autosave() {
+function autosave({preserveDiskStatus = false} = {}) {
   if (!state.deck) return;
+  if (!preserveDiskStatus) state.savedToDisk = false;
   const payload = JSON.stringify(state.deck);
   const seq = (state.autosaveSeq = (state.autosaveSeq || 0) + 1);
   storageSet(STORAGE_CURRENT_NAME, state.filename || 'presentation.json');
   storageSet(STORAGE_SLIDE, state.currentSlideId || '');
-  setStatus('Saving locally…', 'working');
+  setStatus('Autosaving in app…', 'working');
   state.autosaveChain = state.autosaveChain
     .catch(() => false)
     .then(() => deckStoreSet(STORAGE_CURRENT, payload))
@@ -517,7 +520,15 @@ function autosave() {
     .then(ok => {
       state.lastAutosaveOk = !!ok;
       if (seq === state.autosaveSeq && !state.dirty) {
-        setStatus(ok ? 'Saved locally' : 'Local save unavailable — use Save', ok ? 'saved' : 'error');
+        if (!ok) {
+          setStatus('App autosave unavailable — use Save', 'error');
+        } else if (state.filePath && state.savedToDisk) {
+          setStatus(`Saved ${state.filename}`, 'saved');
+        } else if (state.filePath) {
+          setStatus(`Autosaved in app · unsaved to ${state.filename}`, 'working');
+        } else {
+          setStatus('Autosaved in app', 'saved');
+        }
       }
       refreshRestoreAvailability().catch(() => {});
       return ok;
@@ -2531,12 +2542,14 @@ function deckFromText(text, filename = 'presentation') {
   }
   return importLegacyDeck(source, filename);
 }
-async function applyDeck(deck, {filename = 'presentation.json', baseUrl = state.baseUrl, preservePrevious = true, requestedSlideId = null, fileHandle = null} = {}) {
+async function applyDeck(deck, {filename = 'presentation.json', baseUrl = state.baseUrl, preservePrevious = true, requestedSlideId = null, fileHandle = null, filePath = null} = {}) {
   if (state.editMode && state.deck) commitEditor({record:false});
   if (preservePrevious && state.deck) await preserveCurrentAsPrevious();
   state.deck = normalizeDeck(deck);
   state.filename = filename;
   state.fileHandle = fileHandle;
+  state.filePath = filePath;
+  state.savedToDisk = Boolean(filePath);
   state.baseUrl = baseUrl || new URL('.', location.href).href;
   const savedId = requestedSlideId || storageGet(STORAGE_SLIDE);
   state.currentSlideId = state.deck.slides.some(slide => slide.id === savedId) ? savedId : state.deck.slides[0].id;
@@ -2545,7 +2558,7 @@ async function applyDeck(deck, {filename = 'presentation.json', baseUrl = state.
   state.redoStack = [];
   state.dirty = false;
   loadEditorsFromCurrent();
-  autosave();
+  autosave({preserveDiskStatus:true});
   await scheduleRender('load');
 }
 async function loadFile(file, { fileHandle = null, filePath = null } = {}) {
@@ -2565,17 +2578,14 @@ async function loadFile(file, { fileHandle = null, filePath = null } = {}) {
     throw new TypeError('Invalid file payload passed to loadFile');
   }
 
-  // 2. Track native file path state for subsequent saves
-  if (filePath) {
-    state.filePath = filePath;
-  }
-
-  // 3. Process and apply deck data
+  // 2. Process and apply deck data (only bind native JSON path after parsing succeeds)
   const deck = deckFromText(text, fileName);
+  const savePath = filePath && /\.json$/i.test(filePath) ? filePath : null;
   await applyDeck(deck, {
     filename: fileName.replace(/\.(txt|json)$/i, '') + '.json',
     baseUrl: new URL('.', location.href).href,
-    fileHandle
+    fileHandle,
+    filePath: savePath
   });
 }
 function candidateUrls(deckValue) {
@@ -2639,6 +2649,7 @@ async function saveDeck() {
     // Update internal tracking state with native file paths
     state.filePath = result.filePath;
     state.filename = result.filename;
+    state.savedToDisk = true;
     
     storageSet(STORAGE_CURRENT_NAME, state.filename);
     setStatus(`Saved ${state.filename}`, 'saved');
