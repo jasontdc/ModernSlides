@@ -1271,8 +1271,11 @@ function noteMarkup(text) {
 /* ---------- Editor commit ---------- */
 function commitEditor({record = true, rerender = true} = {}) {
   if (state.editorLoading || !state.deck) return false;
-  const oldSlide = currentSlide();
-  if (!oldSlide) return false;
+  const index = state.deck.slides.findIndex(slide => slide.id === state.currentSlideId);
+  if (index < 0) return false;
+  const oldSlide = state.deck.slides[index];
+  const loadedId = $('editor-slide-id')?.textContent;
+  if (loadedId && loadedId !== oldSlide.id) return false;
   const parsed = parseBody($('body-editor').value);
   const requestedId = oldSlide.id;
   const newSlide = {
@@ -1291,7 +1294,6 @@ function commitEditor({record = true, rerender = true} = {}) {
   showWarnings(parsed.warnings.concat(lintSlide(newSlide)));
   if (!changed) { state.dirty = false; return false; }
   if (record) pushUndo();
-  const index = state.deck.slides.findIndex(slide => slide.id === oldSlide.id);
   state.deck.slides[index] = newSlide;
   state.currentSlideId = newSlide.id;
   state.currentStep = Math.min(state.currentStep, newSlide.steps);
@@ -1999,9 +2001,13 @@ function selectSlide(id, {commit = true, step = 0} = {}) {
 }
 function addSlideAfter(id = state.currentSlideId) {
   if (state.editMode) commitEditor({record:true});
+  const explicitTarget = arguments.length > 0 && id != null;
+  const foundIndex = state.deck.slides.findIndex(slide => slide.id === id);
+  if (explicitTarget && foundIndex < 0) return;
+
   pushUndo();
 
-  const index = Math.max(0, state.deck.slides.findIndex(slide => slide.id === id));
+  const index = foundIndex >= 0 ? foundIndex : state.deck.slides.length - 1;
   const slide = freshSlide('New slide', nextSlideId(state.deck));
 
   state.deck.slides.splice(index + 1, 0, slide);
