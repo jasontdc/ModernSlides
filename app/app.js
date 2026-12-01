@@ -475,6 +475,8 @@ function restoreSnapshot(snap) {
   state.baseUrl = snap.baseUrl || state.baseUrl;
   state.dirty = false;
   loadEditorsFromCurrent();
+  refreshThumbnails({scrollSelected:true});
+  updateToolbarState();
   scheduleRender('history');
   autosave();
 }
@@ -1994,6 +1996,8 @@ function addSlideAfter(id = state.currentSlideId) {
   state.currentStep = 0;
 
   loadEditorsFromCurrent();
+  refreshThumbnails({scrollSelected:true});
+  updateToolbarState();
   autosave();
   scheduleRender('add').then(scrollSelectedThumbnail);
 }
@@ -2011,6 +2015,8 @@ function deleteSlide(id = state.currentSlideId) {
     state.currentStep = 0;
     if (state.editMode) loadEditorsFromCurrent();
   }
+  refreshThumbnails({scrollSelected:deletingCurrent});
+  updateToolbarState();
   autosave();
   scheduleRender('delete').then(() => { if (deletingCurrent) scrollSelectedThumbnail(); });
 }
@@ -2030,6 +2036,8 @@ function duplicateSlide(id = state.currentSlideId) {
   state.currentStep = 0;
 
   loadEditorsFromCurrent();
+  refreshThumbnails({scrollSelected:true});
+  updateToolbarState();
   autosave();
   scheduleRender('duplicate').then(scrollSelectedThumbnail);
 }
@@ -2040,6 +2048,8 @@ function toggleCurrentHidden() {
   pushUndo();
   slide.hidden = !slide.hidden;
   loadEditorsFromCurrent();
+  refreshThumbnails({scrollSelected:false});
+  updateToolbarState();
   autosave();
   scheduleRender('hide');
 }
@@ -2059,6 +2069,8 @@ function moveSlideBefore(dragId, targetId = null) {
   state.currentSlideId = moved.id;
   if (switchingSlide) state.currentStep = 0;
   if (state.editMode) loadEditorsFromCurrent();
+  refreshThumbnails({scrollSelected:false});
+  updateToolbarState();
   autosave();
   scheduleRender('reorder');
 }
