@@ -2002,11 +2002,15 @@ function moveSlideBefore(dragId, targetId = null) {
   if (from < 0) return;
   let to = targetId ? state.deck.slides.findIndex(slide => slide.id === targetId) : state.deck.slides.length;
   if (to < 0) to = state.deck.slides.length;
+  const insertIndex = from < to ? to - 1 : to;
+  if (insertIndex === from) return;
+  const switchingSlide = state.currentSlideId !== dragId;
   pushUndo();
   const [moved] = state.deck.slides.splice(from, 1);
-  if (from < to) to -= 1;
-  state.deck.slides.splice(to, 0, moved);
+  state.deck.slides.splice(insertIndex, 0, moved);
   state.currentSlideId = moved.id;
+  if (switchingSlide) state.currentStep = 0;
+  if (state.editMode) loadEditorsFromCurrent();
   autosave();
   scheduleRender('reorder');
 }
