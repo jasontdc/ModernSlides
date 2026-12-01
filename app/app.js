@@ -184,12 +184,14 @@ function openDeckDb() {
       const request = indexedDB.open(DECK_DB_NAME, 1);
       request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains(DECK_DB_STORE)) request.result.createObjectStore(DECK_DB_STORE); };
       request.onsuccess = () => resolve(request.result);
-      request.onerror = () => resolve(null);
-    } catch { resolve(null); }
+      request.onerror = () => { deckDbPromise = null; resolve(null); };
+    } catch { deckDbPromise = null; resolve(null); }
   });
   return deckDbPromise;
 }
 async function deckStoreGet(key) {
+  const local = storageGet(key);
+  if (local != null) return local;
   const db = await openDeckDb();
   if (db) {
     const value = await new Promise(resolve => {
@@ -198,7 +200,7 @@ async function deckStoreGet(key) {
     });
     if (value != null) return value;
   }
-  return storageGet(key);
+  return null;
 }
 async function deckStoreSet(key, value) {
   const text = String(value);
@@ -501,15 +503,25 @@ function updateHistoryButtons() { $('undo').disabled = !state.undoStack.length; 
 function autosave() {
   if (!state.deck) return;
   const payload = JSON.stringify(state.deck);
+  const seq = (state.autosaveSeq = (state.autosaveSeq || 0) + 1);
   storageSet(STORAGE_CURRENT_NAME, state.filename || 'presentation.json');
   storageSet(STORAGE_SLIDE, state.currentSlideId || '');
   setStatus('Saving locally…', 'working');
-  state.autosaveChain = state.autosaveChain.then(() => deckStoreSet(STORAGE_CURRENT, payload)).then(ok => {
-    state.lastAutosaveOk = !!ok;
-    setStatus(ok ? 'Saved locally' : 'Local save unavailable — use Save', ok ? 'saved' : 'error');
-    refreshRestoreAvailability();
-    return ok;
-  });
+  state.autosaveChain = state.autosaveChain
+    .catch(() => false)
+    .then(() => deckStoreSet(STORAGE_CURRENT, payload))
+    .catch(error => {
+      console.error('Autosave failed:', error);
+      return false;
+    })
+    .then(ok => {
+      state.lastAutosaveOk = !!ok;
+      if (seq === state.autosaveSeq && !state.dirty) {
+        setStatus(ok ? 'Saved locally' : 'Local save unavailable — use Save', ok ? 'saved' : 'error');
+      }
+      refreshRestoreAvailability().catch(() => {});
+      return ok;
+    });
 }
 async function preserveCurrentAsPrevious() {
   if (!state.deck) return;
@@ -3739,7 +3751,14 @@ function setupEvents() {
     fitFrameInSlot($('presentation-slot'));
   });
   window.addEventListener('afterprint', cleanupPrint);
-  window.addEventListener('beforeunload', () => { if (state.editMode) commitEditor({record:false, rerender:false}); });
+  window.addEventListener('beforeunload', () => {
+    if (state.editMode) commitEditor({record:false, rerender:false});
+    if (state.deck) {
+      storageSet(STORAGE_CURRENT_NAME, state.filename || 'presentation.json');
+      storageSet(STORAGE_SLIDE, state.currentSlideId || '');
+      storageSet(STORAGE_CURRENT, JSON.stringify(state.deck));
+    }
+  });
 }
 
 function populateThemes() {
