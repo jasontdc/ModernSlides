@@ -1825,18 +1825,31 @@ async function renderLoop() {
       state.pendingRenderAll = false;
       state.pendingSlideIds.clear();
       setRenderStatus('Rendering…');
-      if (renderAll) await renderAllSlides(); else await renderSlideIds(ids);
-      state.lastRenderedRevision = revision;
-      if (renderAll) refreshThumbnails({scrollSelected:false}); else ids.forEach(refreshThumbnail);
-      refreshPresentation({preserveLive:false});
-      syncSpeaker({preserveLive:false});
-      updateToolbarState();
-      updateRenderDiagnostics();
+      try {
+        if (renderAll) await renderAllSlides(); else await renderSlideIds(ids);
+        state.lastRenderedRevision = revision;
+        if (renderAll) refreshThumbnails({scrollSelected:false}); else ids.forEach(refreshThumbnail);
+        refreshPresentation({preserveLive:false});
+        syncSpeaker({preserveLive:false});
+        updateToolbarState();
+        updateRenderDiagnostics();
+      } catch (error) {
+        console.error(error);
+        if (renderAll) {
+          state.pendingRenderAll = true;
+          state.pendingSlideIds.clear();
+        } else if (!state.pendingRenderAll) {
+          ids.forEach(id => state.pendingSlideIds.add(id));
+        }
+        state.lastRenderedRevision = revision;
+        refreshThumbnails({scrollSelected:false});
+        refreshPresentation({preserveLive:false});
+        updateToolbarState();
+        setRenderStatus(`Render error: ${error.message}`);
+        if (state.renderRevision === revision) break;
+      }
     }
-  })().catch(error => {
-    console.error(error);
-    setRenderStatus(`Render error: ${error.message}`);
-  }).finally(() => {
+  })().finally(() => {
     state.rendering = false;
     if ((state.lastRenderedRevision || 0) < state.renderRevision) renderLoop();
   });
