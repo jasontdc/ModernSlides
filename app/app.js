@@ -1875,34 +1875,66 @@ function refreshPresentation({preserveLive = false} = {}) {
   const position = visible.findIndex(item => item.id === slide.id);
   $('mobile-status').textContent = `${position >= 0 ? position + 1 : '–'}/${visible.length}`;
 }
-function buildThumbnailElement(slide, index) {
+function updateThumbnailElement(wrapper, slide, index) {
   const canonical = canonicalFrame(slide.id);
+  const hasOverflow = canonical?.dataset.overflow === 'true';
+  wrapper.classList.toggle('selected', slide.id === state.currentSlideId);
+  wrapper.classList.toggle('hidden-slide', !!slide.hidden);
+  wrapper.classList.toggle('has-overflow', hasOverflow);
+  wrapper.dataset.slideId = slide.id;
+
+  const canvas = wrapper.querySelector('.thumb-canvas');
+  if (canvas) {
+    canvas.querySelector('.slide-frame')?.remove();
+    const frame = cloneFrame(slide.id, slide.steps || 0);
+    if (frame) {
+      if (hasOverflow) frame.style.setProperty('--show-overflow', 'block');
+      canvas.prepend(frame);
+    }
+    const number = canvas.querySelector('.thumb-number');
+    if (number) number.textContent = String(index + 1);
+    const del = canvas.querySelector('button[data-action="delete"]');
+    if (del) del.disabled = state.deck.slides.length <= 1;
+    let hiddenLabel = canvas.querySelector('.thumb-hidden-label');
+    if (slide.hidden && !hiddenLabel) {
+      hiddenLabel = document.createElement('span');
+      hiddenLabel.className = 'thumb-hidden-label';
+      hiddenLabel.textContent = 'HIDDEN';
+      canvas.appendChild(hiddenLabel);
+    } else if (!slide.hidden && hiddenLabel) {
+      hiddenLabel.remove();
+    }
+  }
+  return wrapper;
+}
+function buildThumbnailElement(slide, index) {
   const wrapper = document.createElement('div');
-  wrapper.className = `thumb${slide.id === state.currentSlideId ? ' selected' : ''}${slide.hidden ? ' hidden-slide' : ''}${canonical?.dataset.overflow === 'true' ? ' has-overflow' : ''}`;
+  wrapper.className = 'thumb';
   wrapper.draggable = true;
   wrapper.dataset.slideId = slide.id;
   const canvas = document.createElement('div');
   canvas.className = 'thumb-canvas';
-  const frame = cloneFrame(slide.id, slide.steps || 0);
-  if (frame) { if (canonical?.dataset.overflow === 'true') frame.style.setProperty('--show-overflow','block'); canvas.appendChild(frame); }
   const number = document.createElement('span');
-  number.className = 'thumb-number'; number.textContent = String(index + 1); canvas.appendChild(number);
+  number.className = 'thumb-number'; canvas.appendChild(number);
   const controls = document.createElement('span'); controls.className = 'thumb-controls';
   const add = document.createElement('button'); add.type='button'; add.title='Add slide after'; add.setAttribute('aria-label','Add slide after'); add.dataset.action='add'; add.innerHTML='<i class="fa-solid fa-plus"></i>';
-  const del = document.createElement('button'); del.type='button'; del.title='Delete slide'; del.setAttribute('aria-label','Delete slide'); del.dataset.action='delete'; del.disabled=state.deck.slides.length<=1; del.innerHTML='<i class="fa-solid fa-minus"></i>';
+  const del = document.createElement('button'); del.type='button'; del.title='Delete slide'; del.setAttribute('aria-label','Delete slide'); del.dataset.action='delete'; del.innerHTML='<i class="fa-solid fa-minus"></i>';
   controls.append(add,del); canvas.appendChild(controls);
-  if (slide.hidden) { const label=document.createElement('span'); label.className='thumb-hidden-label'; label.textContent='HIDDEN'; canvas.appendChild(label); }
   wrapper.appendChild(canvas);
-  return wrapper;
+  return updateThumbnailElement(wrapper, slide, index);
 }
 function refreshThumbnail(id) {
   const list = $('thumb-list');
-  const slide = state.deck.slides.find(item => item.id === id);
-  const current = list.querySelector(`.thumb[data-slide-id="${CSS.escape(id)}"]`);
-  if (!slide) { current?.remove(); return; }
   const index = state.deck.slides.findIndex(item => item.id === id);
-  const replacement = buildThumbnailElement(slide, index);
-  if (current) current.replaceWith(replacement); else list.appendChild(replacement);
+  const current = list.querySelector(`.thumb[data-slide-id="${CSS.escape(id)}"]`);
+  if (index < 0) { current?.remove(); return; }
+  const slide = state.deck.slides[index];
+  if (current) {
+    updateThumbnailElement(current, slide, index);
+  } else {
+    const element = buildThumbnailElement(slide, index);
+    list.insertBefore(element, list.children[index] || null);
+  }
 }
 function scrollSelectedThumbnail() {
   requestAnimationFrame(() => $('thumb-list').querySelector('.thumb.selected')?.scrollIntoView({block:'center', inline:'nearest'}));
@@ -1910,7 +1942,23 @@ function scrollSelectedThumbnail() {
 function refreshThumbnails({scrollSelected = false} = {}) {
   const list = $('thumb-list');
   const oldScrollTop = list.parentElement?.scrollTop ?? 0;
-  list.replaceChildren(...state.deck.slides.map((slide,index) => buildThumbnailElement(slide,index)));
+  const existing = new Map([...list.children].map(node => [node.dataset.slideId, node]));
+  const activeIds = new Set(state.deck.slides.map(slide => slide.id));
+
+  for (const [id, node] of existing) {
+    if (!activeIds.has(id)) node.remove();
+  }
+
+  state.deck.slides.forEach((slide, index) => {
+    const node = existing.get(slide.id)
+      ? updateThumbnailElement(existing.get(slide.id), slide, index)
+      : buildThumbnailElement(slide, index);
+    const currentAtIndex = list.children[index] || null;
+    if (currentAtIndex !== node) {
+      list.insertBefore(node, currentAtIndex);
+    }
+  });
+
   if (scrollSelected) scrollSelectedThumbnail();
   else if (list.parentElement) list.parentElement.scrollTop = oldScrollTop;
 }
