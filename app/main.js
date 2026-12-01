@@ -133,6 +133,9 @@ ipcMain.handle('open-speaker-window', (event) => {
 
   speakerWindow.on('closed', () => {
     speakerWindow = null;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('speaker-window-closed');
+    }
   });
 });
 

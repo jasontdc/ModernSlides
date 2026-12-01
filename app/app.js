@@ -2027,17 +2027,24 @@ function togglePageNumbers() {
 }
 function ensurePresentableCurrent() {
   const slide = currentSlide();
-  if (!slide || slide.hidden) state.currentSlideId = nearestVisibleId(currentSlideIndex());
+  if (!slide || slide.hidden) {
+    const nextId = nearestVisibleId(currentSlideIndex());
+    if (nextId && nextId !== state.currentSlideId) {
+      if (state.editMode) {
+        selectSlide(nextId, {commit:true, step:0});
+        return;
+      }
+      state.currentSlideId = nextId;
+    }
+  }
   state.currentStep = Math.min(state.currentStep, currentSlide()?.steps || 0);
 }
 function toggleEdit(force) {
   const next = typeof force === 'boolean' ? force : !state.editMode;
   if (next === state.editMode) return;
-  if (!next) {
-    commitEditor({record:true});
-    ensurePresentableCurrent();
-  }
+  if (!next) commitEditor({record:true});
   state.editMode = next;
+  if (!next) ensurePresentableCurrent();
   document.body.classList.toggle('edit-mode', state.editMode);
   if (state.editMode) loadEditorsFromCurrent();
   requestAnimationFrame(() => {
@@ -2088,6 +2095,7 @@ function goLast() {
 async function openSpeaker() {
   await window.electronAPI.openSpeakerWindow();
 
+  state.speakerWindow = true;
   state.speakerStartedAt = Date.now();
   
   if (state.speakerTimer) clearInterval(state.speakerTimer);
@@ -2095,6 +2103,14 @@ async function openSpeaker() {
 
   window.setTimeout(syncSpeaker, 120);
 }
+
+window.electronAPI?.onSpeakerClosed?.(() => {
+  state.speakerWindow = false;
+  if (state.speakerTimer) {
+    clearInterval(state.speakerTimer);
+    state.speakerTimer = null;
+  }
+});
 
 // Listen for control actions coming from the speaker window
 window.electronAPI.onSpeakerAction((action) => {
@@ -2109,6 +2125,7 @@ function resetSpeakerTimer() {
 }
 
 function updateSpeakerTimer() {
+  if (!state.speakerWindow) return;
   const seconds = Math.max(0, Math.floor((Date.now() - state.speakerStartedAt) / 1000));
   const text = `${String(Math.floor(seconds / 60)).padStart(2,'0')}:${String(seconds % 60).padStart(2,'0')}`;
   
@@ -2129,16 +2146,20 @@ function copyMathStylesToSpeaker() {
 }
 
 function syncSpeaker({preserveLive = false} = {}) {
-  if (!state.deck) return;
-  ensurePresentableCurrent();
+  if (!state.deck || !state.speakerWindow) return;
+  if (!state.editMode) ensurePresentableCurrent();
   
-  const slide = currentSlide();
+  const current = currentSlide();
+  if (!current) return;
+  const presentableId = current.hidden ? nearestVisibleId(currentSlideIndex()) : current.id;
+  const slide = state.deck.slides.find(item => item.id === presentableId) || current;
+  const step = slide.id === state.currentSlideId ? state.currentStep : 0;
   const visible = visibleSlides();
   const index = visible.findIndex(item => item.id === slide.id);
   const next = index >= 0 ? visible[index + 1] : null;
 
   // Build current and next slide frames locally in main renderer
-  const currentFrame = cloneFrame(slide.id, state.currentStep);
+  const currentFrame = cloneFrame(slide.id, step);
   const nextFrame = next ? cloneFrame(next.id, 0) : null;
 
   // Package slide HTML and notes data into a clean payload
@@ -2149,7 +2170,7 @@ function syncSpeaker({preserveLive = false} = {}) {
     nextSlideId: next ? next.id : null,
     nextHTML: nextFrame ? nextFrame.outerHTML : null,
     notesHTML: noteMarkup(slide.speaker || '*No speaker notes.*'),
-    currentStep: state.currentStep
+    currentStep: step
   };
 
   // Send payload over IPC

@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   triggerPrint: (options) => ipcRenderer.invoke('trigger-print', options),
 
   openSpeakerWindow: () => ipcRenderer.invoke('open-speaker-window'),
+  onSpeakerClosed: (callback) => ipcRenderer.on('speaker-window-closed', () => callback()),
   updateSpeakerTimer: (timerText) => ipcRenderer.send('update-speaker-timer', timerText),
   
   // Speaker Window specific listeners & actions
