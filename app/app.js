@@ -2038,6 +2038,7 @@ function addSlideAfter(id = state.currentSlideId) {
   state.currentStep = 0;
 
   loadEditorsFromCurrent();
+  if (state.editMode) $('body-editor')?.focus();
   refreshThumbnails({scrollSelected:true});
   updateToolbarState();
   autosave();
@@ -2078,6 +2079,7 @@ function duplicateSlide(id = state.currentSlideId) {
   state.currentStep = 0;
 
   loadEditorsFromCurrent();
+  if (state.editMode) $('body-editor')?.focus();
   refreshThumbnails({scrollSelected:true});
   updateToolbarState();
   autosave();
@@ -3731,6 +3733,15 @@ function setupEvents() {
   document.addEventListener('keydown', async event => {
     const modal = document.querySelector('.modal.open');
     const inEditorField = event.target instanceof Element && event.target.closest('textarea,input,select');
+    const inInteractiveControl = event.target instanceof Element && event.target.closest('button,a,[role="button"]');
+    const key = event.key.toLowerCase();
+
+    if (!modal && (event.ctrlKey || event.metaKey) && !event.altKey && key === 's') {
+      event.preventDefault();
+      saveDeck();
+      return;
+    }
+
     if (event.key === 'Escape') {
       if (modal) { closeModal(modal.id); event.preventDefault(); return; }
 
@@ -3746,7 +3757,9 @@ function setupEvents() {
       return;
     }
     if (modal || inEditorField) return;
-    const key = event.key.toLowerCase();
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === ' ' && inInteractiveControl) return;
+
     if (key === 'e') { event.preventDefault(); toggleEdit(); }
     else if (key === 'f') { event.preventDefault(); toggleFullscreen(); }
     else if (key === 's') { event.preventDefault(); openSpeaker(); }
